@@ -56,15 +56,15 @@ export function createFlipController({
 }: Deps): FlipController {
   let lastFrame: CoinFrame = 'heads'
 
-  const sendCoinFrame = (assets: CoinAssets, frame: CoinFrame) => {
+  const sendCoinFrame = (assets: CoinAssets, frame: CoinFrame, isLast: boolean) => {
     lastFrame = frame
     preview?.updateCoin(assets[frame])
-    return sendImage(bridge, 'coinImage', assets[frame])
+    return sendImage(bridge, 'coinImage', assets[frame], isLast)
   }
 
   const setStatus = (content: string) => {
     preview?.updateStatus(content)
-    return sendText(bridge, 'statusBar', content)
+    return sendText(bridge, 'statusBar', content, content !== STATUS_BLANK)
   }
 
   async function runFlip(): Promise<void> {
@@ -107,7 +107,7 @@ export function createFlipController({
         await setStatus(result === 'heads' ? STATUS_HEADS : STATUS_TAILS)
       }
       const sentAt = Date.now()
-      await sendCoinFrame(assets, frames[i])
+      await sendCoinFrame(assets, frames[i], isLast)
       if (!isLast) {
         // Hold each frame ~FRAME_HOLD_MS, but the send itself already keeps this
         // frame on-screen (the next frame doesn't render until its own send lands),

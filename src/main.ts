@@ -25,10 +25,11 @@ import {
 import { DIE_FACES, loadDieAssets, type DieAssets } from './dice'
 import { createFlipController, IDLE_STATUS } from './flip'
 import { createRollController, ROLL_IDLE_STATUS } from './roll'
-import { createMenuController } from './menu'
+import { createMenuController, sendBanner } from './menu'
 import { createPageManager } from './pageContainer'
-import { createInputRouter, type InputRouter } from './input'
-import { sendText, sendImage } from './send'
+import { createInputRouter } from './input'
+import { createForeground } from './foreground'
+import { sendText, sendImage, closeSends } from './send'
 import { patchImageCompressModeBug } from './sdkPatch'
 import { spreadText } from './text'
 import {
@@ -90,12 +91,28 @@ primeSelect('mode-select', peekDiceMode() ? 'dice' : 'coin')
 patchImageCompressModeBug()
 
 const bridge = await waitForEvenAppBridge()
+let started = false
+let exited = false
+let drizzleTimer: ReturnType<typeof setInterval> | null = null
+const foreground = createForeground(Date.now, pauseActivity, resumeActivity)
+const router = createInputRouter({
+  foreground,
+  getControls: () =>
+    started ? { home, menu, surface: diceMode ? roll : flip } : null,
+  onAppExit() {
+    exited = true
+    closeSends()
+    stopDrizzleTicker()
+    unsubscribe()
+  },
+})
+const unsubscribe = bridge.onEvenHubEvent(event => router.handleEvent(event))
 
 // First paint first: the startup page create goes out immediately, before any
 // asset or settings work. It rides the bridge queue, so everything enqueued
 // below lines up behind it.
 const pages = createPageManager(bridge)
-const pageReady = pages.createInitial()
+const pageReady = pages.createInitial().then(foreground.pageReady)
 
 // Coin assets load lazily with a retry ladder and a blank-frame last resort: a
 // single transient fetch/decode failure here used to abort the whole module
@@ -211,7 +228,7 @@ function sendDrizzleContent(content: string): Promise<unknown> {
   // The drizzle container only exists on the game page.
   if (pages.current() !== 'game') return Promise.resolve()
   preview?.updateDrizzle(content)
-  return sendText(bridge, 'bgDrizzle', content)
+  return sendText(bridge, 'bgDrizzle', content, content === BG_BLANK)
 }
 
 // Skip a tick if the previous drizzle write hasn't landed yet, so a slow/stalled
@@ -280,12 +297,8 @@ function sendTally(): void {
   // counts across the title row. onClose repaints it with the final state.
   // (On the home screen the container doesn't even exist.)
   if (menu.isOpen() || home.isOpen()) return
-  void sendText(bridge, 'tallyBar', tallyEnabled ? tallyLine() : TALLY_BLANK)
+  void sendText(bridge, 'tallyBar', tallyEnabled ? tallyLine() : TALLY_BLANK, true)
 }
-
-// Assigned after the menus exist; only ever invoked from input events and the
-// controllers' onSettled hooks, both of which fire later still.
-let router: InputRouter
 
 const flip = createFlipController({
   bridge,
@@ -325,7 +338,7 @@ const roll = createRollController({
 
 function sendStatus(content: string): void {
   preview?.updateStatus(content)
-  void sendText(bridge, 'statusBar', content)
+  void sendText(bridge, 'statusBar', content, true)
 }
 
 // Send the center image for the current mode: the coin's last frame, or the
@@ -336,7 +349,7 @@ async function sendMainImage(): Promise<void> {
     ? await idleDieImage()
     : (await ensureCoinAssets())[flip.currentFrame()]
   preview?.updateCoin(img)
-  void sendImage(bridge, 'coinImage', img)
+  void sendImage(bridge, 'coinImage', img, true)
 }
 
 // Set + persist the mode without touching the display — display handling
@@ -381,8 +394,6 @@ function setDiceMode(enabled: boolean, fromPhone = false): void {
   // The menu's "Reset current tally" row shows the active mode's counts.
   if (fromPhone) menu.refresh()
 }
-
-let drizzleTimer: ReturnType<typeof setInterval> | null = null
 
 function startDrizzleTicker(): void {
   if (drizzleTimer !== null) return
@@ -502,9 +513,9 @@ function menuTakeover(): void {
   // container immediately after this returns, so a blank first would just
   // spend an extra BLE round trip on content that is never seen.
   preview?.updateCoin(blankImage)
-  void sendImage(bridge, 'coinImage', blankImage)
+  void sendImage(bridge, 'coinImage', blankImage, true)
   sendStatus(' ')
-  void sendText(bridge, 'tallyBar', TALLY_BLANK)
+  void sendText(bridge, 'tallyBar', TALLY_BLANK, true)
   preview?.updateTally('', '')
 }
 
@@ -519,18 +530,6 @@ function homeTakeover(): void {
   preview?.updateStatus('')
   preview?.updateTally('', '')
   preview?.updateCoin(blankImage)
-}
-
-async function sendBanner(): Promise<void> {
-  let banner: Uint8Array
-  try {
-    banner = await ensureBanner()
-  } catch (err) {
-    console.error('Banner load failed:', err)
-    return
-  }
-  preview?.updateBanner(banner)
-  await sendImage(bridge, 'banner', banner)
 }
 
 function restoreMainView(): void {
@@ -612,13 +611,13 @@ const home = createMenuController({
   ],
   onOpen: homeTakeover,
   onClose: restoreMainView,
-  prepare: sendBanner,
+  prepare: () => sendBanner(bridge, ensureBanner, preview),
 })
 
 // Dev card: replay the roll animation. Forces dice mode if needed and plays a
 // real roll on the glasses (mirrored on the phone).
 function devRoll(): void {
-  if (roll.isBusy() || flip.isBusy()) return
+  if (!started || roll.isBusy() || flip.isBusy()) return
   if (menu.isOpen()) menu.closeSilently()
   if (home.isOpen()) home.closeSilently()
   if (!diceMode) applyMode(true)
@@ -639,7 +638,7 @@ function pauseActivity(): void {
 function resumeActivity(): void {
   // Not while the settings menu or home screen is up — the ticker writes to
   // the same full-canvas container their rows live in.
-  if (menu.isOpen() || home.isOpen()) return
+  if (!started || menu.isOpen() || home.isOpen()) return
   startDrizzleTicker()
 }
 
@@ -647,24 +646,8 @@ function resumeActivity(): void {
 // it does flip document visibility — cover that path too.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pauseActivity()
-  else resumeActivity()
+  else if (foreground.isShowing()) resumeActivity()
 })
-
-let unsubscribe: () => void
-
-router = createInputRouter({
-  home,
-  menu,
-  getSurface: () => (diceMode ? roll : flip),
-  onForegroundEnter: resumeActivity,
-  onForegroundExit: pauseActivity,
-  onAppExit() {
-    stopDrizzleTicker()
-    unsubscribe()
-  },
-})
-
-unsubscribe = bridge.onEvenHubEvent(event => router.handleEvent(event))
 
 // The startup create must have settled before the home screen's banner write
 // goes out (it rides the same queue, but a failed create means recovery
@@ -672,4 +655,7 @@ unsubscribe = bridge.onEvenHubEvent(event => router.handleEvent(event))
 await pageReady
 
 // Land on the home screen — the user picks coin flip or dice roll from there.
-home.open()
+if (!exited) {
+  home.open()
+  started = true
+}

@@ -1,5 +1,5 @@
 import { EvenAppBridge } from '@evenrealities/even_hub_sdk'
-import { sendText, type ContainerKey } from './send'
+import { sendImage, sendText, type ContainerKey } from './send'
 import { centerText, spreadText } from './text'
 import type { Preview } from './preview'
 
@@ -15,6 +15,20 @@ const MENU_INNER_W = 420
 // renders it as blank, leaving the selected row unmarked.
 const CURSOR = '> '
 const NO_CURSOR = '  '
+
+export async function sendBanner(
+  bridge: EvenAppBridge,
+  load: () => Promise<Uint8Array>,
+  preview?: Preview | null,
+): Promise<void> {
+  try {
+    const banner = await load()
+    preview?.updateBanner(banner)
+    await sendImage(bridge, 'banner', banner, true)
+  } catch (err) {
+    console.error('Banner failed:', err)
+  }
+}
 
 export interface MenuItem {
   label: string
@@ -108,7 +122,7 @@ export function createMenuController({
 
     if (mirror) mirror(content)
     else preview?.updateDrizzle(content)
-    void sendText(bridge, target, content)
+    void sendText(bridge, target, content, true)
   }
 
   return {

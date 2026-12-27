@@ -17,6 +17,8 @@ import {
 } from './layout'
 import { makeInitialDrizzleFrame } from './drizzle'
 import { enqueue } from './bridgeQueue'
+import { newPage } from './send'
+import { delay } from './surface'
 
 // Two page layouts, swapped with rebuildPageContainer on view transitions.
 // The home page deliberately has NO coin container and the game page NO
@@ -70,6 +72,7 @@ export function createPageManager(bridge: EvenAppBridge): PageManager {
     previous: PageKind,
     retry: boolean,
   ): Promise<void> {
+    newPage()
     const onFailure = (err?: unknown): void => {
       console.error(`rebuildPageContainer(${kind}) failed`, err ?? '')
       if (retry) {
@@ -103,29 +106,31 @@ export function createPageManager(bridge: EvenAppBridge): PageManager {
       // Enqueued like every other bridge call: later writes (banner, kv reads)
       // ride the same queue, so nothing can hit the BLE link while the create
       // is still in flight.
-      const createResult = await enqueue(() =>
-        bridge.createStartUpPageContainer(
-          new CreateStartUpPageContainer(homePage()),
-        ),
-      )
-      if (createResult === 0) return
-
-      // createStartUpPageContainer is one-shot per session: a WebView reload's
-      // second create returns 1 and the glasses keep rendering the cached
-      // frame, fully unresponsive. rebuildPageContainer is the documented
-      // recovery. It must be called directly — switchTo no-ops when the page
-      // kind already matches, which it does here.
-      console.error(
-        'createStartUpPageContainer failed, rebuilding:',
-        createResult,
-      )
       try {
-        const ok = await enqueue(() =>
-          bridge.rebuildPageContainer(new RebuildPageContainer(homePage())),
+        const result = await enqueue(
+          async () =>
+            bridge.createStartUpPageContainer(new CreateStartUpPageContainer(homePage())),
+          14000,
         )
-        if (ok !== true) console.error('Recovery rebuildPageContainer rejected')
+        if (result === 0) return
+        console.error('createStartUpPageContainer failed, rebuilding:', result)
       } catch (err) {
-        console.error('Recovery rebuildPageContainer failed:', err)
+        console.error('createStartUpPageContainer failed, rebuilding:', err)
+      }
+
+      // A WebView reload can leave a cached home page that switchTo would skip.
+      for (const wait of [0, 1000, 3000]) {
+        if (wait) await delay(wait)
+        newPage()
+        try {
+          const ok = await enqueue(async () =>
+            bridge.rebuildPageContainer(new RebuildPageContainer(homePage())),
+          )
+          if (ok === true) return
+          console.error('Recovery rebuildPageContainer rejected')
+        } catch (err) {
+          console.error('Recovery rebuildPageContainer failed:', err)
+        }
       }
     },
   }

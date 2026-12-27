@@ -118,14 +118,14 @@ export function createRollController({
   onSettled,
   preview,
 }: Deps): RollController {
-  const sendImage = (bytes: Uint8Array) => {
+  const sendImage = (bytes: Uint8Array, resend = false) => {
     preview?.updateCoin(bytes)
-    return sendImageTo(bridge, 'coinImage', bytes)
+    return sendImageTo(bridge, 'coinImage', bytes, resend)
   }
 
   const setStatus = (content: string) => {
     preview?.updateStatus(content)
-    return sendText(bridge, 'statusBar', content)
+    return sendText(bridge, 'statusBar', content, content !== STATUS_BLANK)
   }
 
   async function runRoll(): Promise<void> {
@@ -182,7 +182,7 @@ export function createRollController({
     // stamps dots over the field while the settle frame is still showing.
     onResult(value)
     await setStatus(centerText(`↑  ROLLED ${value}  ↑`, STATUS_INNER_W))
-    await sendImage(await facePromise)
+    await sendImage(await facePromise, true)
     setPhase('landed')
   }
 

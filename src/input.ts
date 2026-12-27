@@ -4,6 +4,7 @@
 
 import { OsEventTypeList, type EvenHubEvent } from '@evenrealities/even_hub_sdk'
 import type { MenuController } from './menu'
+import type { createForeground } from './foreground'
 import { activateKeepAlive, isKeepAliveActive } from './keepAlive'
 
 // Gesture classification leans on SDK 0.0.12 event-shape conventions that its
@@ -46,12 +47,12 @@ export interface GameSurface {
 }
 
 interface Deps {
-  home: MenuController
-  menu: MenuController
-  /** The active mode's controller (flip or roll). */
-  getSurface(): GameSurface
-  onForegroundEnter(): void
-  onForegroundExit(): void
+  getControls(): {
+    home: MenuController
+    menu: MenuController
+    surface: GameSurface
+  } | null
+  foreground: ReturnType<typeof createForeground>
   /** Session teardown on SYSTEM_EXIT / ABNORMAL_EXIT (stop timers, drop the
    *  event subscription). */
   onAppExit(): void
@@ -65,11 +66,8 @@ export interface InputRouter {
 }
 
 export function createInputRouter({
-  home,
-  menu,
-  getSurface,
-  onForegroundEnter,
-  onForegroundExit,
+  getControls,
+  foreground,
   onAppExit,
 }: Deps): InputRouter {
   let lastDoubleClickAt = 0
@@ -85,11 +83,11 @@ export function createInputRouter({
     const sysType = event.sysEvent?.eventType ?? null
 
     if (sysType === OsEventTypeList.FOREGROUND_ENTER_EVENT) {
-      onForegroundEnter()
+      foreground.event('enter')
       return
     }
     if (sysType === OsEventTypeList.FOREGROUND_EXIT_EVENT) {
-      onForegroundExit()
+      foreground.event('exit')
       return
     }
     if (
@@ -100,19 +98,17 @@ export function createInputRouter({
       return
     }
 
+    const controls = getControls()
+    if (!controls) return
+    const { home, menu, surface } = controls
     const { isSingleClick, isDoubleClick, isSwipeUp, isSwipeDown } =
       classifyGesture(event)
 
+    if (!isSingleClick && !isDoubleClick && !isSwipeUp && !isSwipeDown) return
+    foreground.gesture()
     // First user gesture activates the WebView keep-alive. Must run from a
     // gesture context (autoplay policy), so it lives here on the input path.
-    if (
-      (isSingleClick || isDoubleClick || isSwipeUp || isSwipeDown) &&
-      !isKeepAliveActive()
-    ) {
-      activateKeepAlive()
-    }
-
-    const surface = getSurface()
+    if (!isKeepAliveActive()) activateKeepAlive()
 
     // Double-tap is the back gesture: from a mode view it opens the settings
     // menu, and from the menu it closes it. On the home screen it is consumed
@@ -170,6 +166,9 @@ export function createInputRouter({
     openPendingMenu() {
       if (!pendingMenuOpen) return
       pendingMenuOpen = false
+      const controls = getControls()
+      if (!controls) return
+      const { home, menu } = controls
       if (!menu.isOpen() && !home.isOpen()) menu.open()
     },
   }
