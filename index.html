@@ -2,6 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // Before first paint, so a saved theme never flashes the other one. Without a saved choice
+      // the stylesheet follows the system.
+      try {
+        const theme = localStorage.getItem('headsortails-theme');
+        if (theme === 'light' || theme === 'dark') {
+          document.documentElement.dataset.theme = theme;
+        }
+      } catch {}
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
     <title>Heads or Tails</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -9,6 +19,7 @@
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
       :root {
+        color-scheme: light;
         --tc-1st: #232323;
         --tc-2nd: #7B7B7B;
         --bc-1st: #FFFFFF;
@@ -23,13 +34,44 @@
         --text-primary: var(--tc-1st);
         --text-secondary: var(--tc-2nd);
         --accent: var(--bc-accent);
+        --text-on-accent: #232323;
+        --tip-text: #7B7B7B;
         --accent-dark: #E5E082;
         --border: var(--bc-4th);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          color-scheme: dark;
+          --tc-1st: #EEEEEE;
+          --tc-2nd: #9A9A9A;
+          --bc-1st: #2E2E2E;
+          --bc-2nd: #1C1C1C;
+          --bc-3rd: #232323;
+          --bc-4th: #3A3A3A;
+          --bc-accent: #FDF99E;
+          --link: #FDF99E;
+          --tip-text: #232323;
+        }
+      }
+
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --tc-1st: #EEEEEE;
+        --tc-2nd: #9A9A9A;
+        --bc-1st: #2E2E2E;
+        --bc-2nd: #1C1C1C;
+        --bc-3rd: #232323;
+        --bc-4th: #3A3A3A;
+        --bc-accent: #FDF99E;
+        --link: #FDF99E;
+        --tip-text: #232323;
       }
 
       * { box-sizing: border-box; margin: 0; padding: 0; }
 
       html { scroll-behavior: smooth; }
+      a { color: var(--link, revert); }
 
       body {
         font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -54,7 +96,29 @@
         padding: 24px 12px;
       }
 
-      .header { text-align: center; padding: 16px 0 0; margin-bottom: 12px; }
+      .header { position: relative; text-align: center; padding: 16px 0 0; margin-bottom: 12px; }
+      .theme-toggle {
+        position: absolute;
+        top: 0;
+        right: 0;
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        border: none;
+        border-radius: 6px;
+        background: var(--bg-card);
+        color: var(--text-primary);
+        cursor: pointer;
+      }
+      .theme-toggle[aria-checked="true"] {
+        background: var(--accent);
+        color: var(--text-on-accent);
+      }
+      .theme-toggle:focus-visible {
+        outline: 2px solid var(--text-primary);
+        outline-offset: 2px;
+      }
       .logo {
         display: flex; flex-direction: column;
         align-items: center; justify-content: center;
@@ -88,7 +152,7 @@
         gap: 6px;
       }
       .toc-list a {
-        color: var(--text-primary);
+        color: var(--text-on-accent);
         text-decoration: none;
         font-size: 13px; font-weight: 400;
         letter-spacing: -0.13px;
@@ -126,7 +190,7 @@
       summary::before {
         content: '▸';
         font-size: 12px;
-        color: var(--text-primary);
+        color: var(--text-on-accent);
         background: var(--accent);
         width: 20px; height: 20px;
         display: flex; align-items: center; justify-content: center;
@@ -175,12 +239,13 @@
 
       .tip {
         background: var(--accent);
+        color: var(--tip-text);
         padding: 12px 16px;
         margin: 12px 0;
         border-radius: 6px;
         font-size: 15px; font-weight: 300;
       }
-      .tip strong { color: var(--text-primary); font-weight: 500; }
+      .tip strong { color: var(--text-on-accent); font-weight: 500; }
 
       .footer {
         text-align: center;
@@ -386,7 +451,7 @@
       }
 
       .mirror-reset:hover { background: var(--bc-4th); }
-      .mirror-reset:active { background: var(--accent); }
+      .mirror-reset:active { background: var(--accent); color: var(--text-on-accent); }
 
       .mode-select {
         padding: 8px 10px;
@@ -421,7 +486,7 @@
         transition: background 0.2s;
       }
       .dev-grid button:hover { background: var(--bc-4th); }
-      .dev-grid button:active { background: var(--accent); }
+      .dev-grid button:active { background: var(--accent); color: var(--text-on-accent); }
     </style>
   </head>
   <body>
@@ -429,6 +494,9 @@
 
     <div class="container">
       <header class="header">
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-checked="false" aria-label="Dark mode">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        </button>
         <div class="logo">
           <span class="logo-text">HEADS OR TAILS</span>
         </div>
@@ -572,6 +640,7 @@
           <summary>Settings</summary>
           <div class="section-content">
             <p>Settings live under the preview. Most are also in the on-glasses menu (double tap).</p>
+            <p>Tap the moon at the top to switch this page between light and dark.</p>
             <ul>
               <li><strong>Background pattern:</strong> Turns the drizzle on or off.</li>
               <li><strong>Tally counter:</strong> Shows or hides the counts. Counting continues while hidden.</li>

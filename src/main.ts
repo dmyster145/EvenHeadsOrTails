@@ -3,6 +3,9 @@
 // state they share — active mode, drizzle phase, settings, and tallies.
 
 import { waitForEvenAppBridge } from '@evenrealities/even_hub_sdk'
+import { enqueue } from './bridgeQueue'
+import { bindThemeButton, createThemeController } from './theme'
+import { createThemeStorage } from './theme-storage'
 import {
   BANNER_H,
   BANNER_W,
@@ -75,6 +78,15 @@ const TALLY_RIGHT_MARGIN = 20
 const MAX_ASSET_LOAD_ATTEMPTS = 3
 // Linear backoff: attempt N waits N * this before retrying.
 const ASSET_RETRY_BACKOFF_MS = 300
+
+const themeStorage = createThemeStorage('headsortails-theme', () => window.localStorage)
+const theme = createThemeController({
+  root: document.documentElement,
+  system: window.matchMedia('(prefers-color-scheme: dark)'),
+  save: themeStorage.save,
+  load: themeStorage.load,
+})
+bindThemeButton(document.getElementById('theme-toggle'), theme)
 
 const versionEl = document.getElementById('app-version')
 if (versionEl) versionEl.textContent = `v${__APP_VERSION__}`
@@ -595,6 +607,7 @@ const menu = createMenuController({
 // Home screen: banner plaque on top, mode picker centered below — shown at
 // startup and reachable from the settings menu. Future game modes slot in as
 // new rows. The rows wait for the banner image (prepare) before rendering.
+let themeRestoreScheduled = false
 const home = createMenuController({
   bridge,
   preview,
@@ -609,7 +622,19 @@ const home = createMenuController({
   ],
   onOpen: homeTakeover,
   onClose: restoreMainView,
-  prepare: () => sendBanner(bridge, ensureBanner, preview),
+  async prepare() {
+    await sendBanner(bridge, ensureBanner, preview)
+    if (themeRestoreScheduled) return
+    themeRestoreScheduled = true
+    // Let home.open() queue the rows in its prepare().then() first.
+    setTimeout(() => {
+      themeStorage.connect({
+        get: key => enqueue(() => bridge.getLocalStorage(key)),
+        set: (key, value) => enqueue(() => bridge.setLocalStorage(key, value)),
+      })
+      void theme.restore()
+    }, 0)
+  },
 })
 
 // Even Hub requires the glasses' own exit dialog (mode 1) on the first screen.
