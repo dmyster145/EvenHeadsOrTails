@@ -53,6 +53,7 @@ interface Deps {
     surface: GameSurface
   } | null
   foreground: ReturnType<typeof createForeground>
+  openExitDialog(): void
   /** Session teardown on SYSTEM_EXIT / ABNORMAL_EXIT (stop timers, drop the
    *  event subscription). */
   onAppExit(): void
@@ -68,6 +69,7 @@ export interface InputRouter {
 export function createInputRouter({
   getControls,
   foreground,
+  openExitDialog,
   onAppExit,
 }: Deps): InputRouter {
   let lastDoubleClickAt = 0
@@ -110,17 +112,13 @@ export function createInputRouter({
     // gesture context (autoplay policy), so it lives here on the input path.
     if (!isKeepAliveActive()) activateKeepAlive()
 
-    // Double-tap is the back gesture: from a mode view it opens the settings
-    // menu, and from the menu it closes it. On the home screen it is consumed
-    // with no action — exiting is deliberate there, via the Exit row (which
-    // hands off to the ER exit prompt). Handled inline and ahead of everything
-    // else so the gesture is never swallowed. Cleanup runs in the SYSTEM_EXIT
-    // / ABNORMAL_EXIT handlers above, not here.
+    // Double-tap opens the exit dialog on home and toggles settings in a game.
+    // Cleanup runs on SYSTEM_EXIT or ABNORMAL_EXIT.
     if (isDoubleClick) {
       const now = Date.now()
       if (now - lastDoubleClickAt < DOUBLE_CLICK_DEBOUNCE_MS) return
       lastDoubleClickAt = now
-      if (home.isOpen()) return
+      if (home.isOpen()) openExitDialog()
       else if (menu.isOpen()) menu.close()
       else if (!surface.isBusy()) menu.open()
       // Mid-animation: honor the intent once the animation settles.

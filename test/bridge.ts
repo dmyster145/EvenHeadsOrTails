@@ -33,6 +33,7 @@ export function fakeBridge() {
     rebuildPageContainer: vi.fn(async () => true),
     textContainerUpgrade: vi.fn(async () => true),
     updateImageRawData: vi.fn(async () => 'accepted'),
+    shutDownPageContainer: vi.fn(async (_mode: number) => true),
   }
 }
 

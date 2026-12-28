@@ -16,7 +16,7 @@ function setup() {
     surface: { isResultShowing: () => false, trigger },
   }
   const getControls = vi.fn(() => controls)
-  const router = createInputRouter({ foreground, getControls, onAppExit })
+  const router = createInputRouter({ foreground, getControls, onAppExit, openExitDialog: vi.fn() })
   const sys = eventType => router.handleEvent({ sysEvent: { eventType } })
   const swipe = () => router.handleEvent({ textEvent: { eventType: events.SCROLL_TOP_EVENT } })
   const enter = () => sys(events.FOREGROUND_ENTER_EVENT)

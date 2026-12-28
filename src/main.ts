@@ -97,6 +97,7 @@ let drizzleTimer: ReturnType<typeof setInterval> | null = null
 const foreground = createForeground(Date.now, pauseActivity, resumeActivity)
 const router = createInputRouter({
   foreground,
+  openExitDialog,
   getControls: () =>
     started ? { home, menu, surface: diceMode ? roll : flip } : null,
   onAppExit() {
@@ -585,10 +586,7 @@ const menu = createMenuController({
           : `${tally.heads} / ${tally.tails}`,
       onSelect: resetTally,
     },
-    // exitMode 1 — hand off to the ER exit prompt. exitMode 0 claims to quit
-    // immediately but leaves the app not fully closed, so the prompt is the
-    // reliable teardown path.
-    { label: 'Exit', onSelect: () => void bridge.shutDownPageContainer(1) },
+    { label: 'Exit', onSelect: openExitDialog },
   ],
   onOpen: menuTakeover,
   onClose: restoreMainView,
@@ -607,12 +605,20 @@ const home = createMenuController({
   items: [
     { label: 'Coin Flip', onSelect: () => chooseMode(false) },
     { label: 'Dice Roll', onSelect: () => chooseMode(true) },
-    { label: 'Exit', onSelect: () => void bridge.shutDownPageContainer(1) },
+    { label: 'Exit', onSelect: openExitDialog },
   ],
   onOpen: homeTakeover,
   onClose: restoreMainView,
   prepare: () => sendBanner(bridge, ensureBanner, preview),
 })
+
+// Even Hub requires the glasses' own exit dialog (mode 1) on the first screen.
+// Mode 0 also claims to quit at once but leaves the app not fully closed.
+function openExitDialog(): void {
+  void bridge.shutDownPageContainer(1).catch(error => {
+    console.error('Failed to open the exit dialog', error)
+  })
+}
 
 // Dev card: replay the roll animation. Forces dice mode if needed and plays a
 // real roll on the glasses (mirrored on the phone).
